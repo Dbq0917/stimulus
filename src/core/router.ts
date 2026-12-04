@@ -51,6 +51,18 @@ export class Router implements ScopeObserverDelegate {
     this.scopeObserver.stop()
   }
 
+  suspend() {
+    for (const module of this.modules) {
+      module.suspend()
+    }
+  }
+
+  resume() {
+    for (const module of this.modules) {
+      module.resume()
+    }
+  }
+
   loadDefinition(definition: Definition) {
     this.unloadIdentifier(definition.identifier)
     const module = new Module(this.application, definition)

@@ -2,7 +2,7 @@ import { Context } from "./context"
 import { promiseForResult } from "./error_handler"
 import { StringMapObserver, StringMapObserverDelegate } from "../mutation-observers"
 import { foldsAttributeNames, lowercaseASCII } from "../mutation-observers/attribute_name"
-import { ValueDescriptor, ValueDescriptorMap } from "./value_properties"
+import { ValueDescriptor, ValueDescriptorMap, normalizeValueAttribute } from "./value_properties"
 import { capitalize } from "./string_helpers"
 
 export class ValueObserver implements StringMapObserverDelegate {
@@ -47,7 +47,13 @@ export class ValueObserver implements StringMapObserverDelegate {
   // String map observer delegate
 
   getStringMapKeyForAttribute(attributeName: string) {
-    return this.valueDescriptorForAttribute(attributeName)?.name
+    const descriptor = this.valueDescriptorForAttribute(attributeName)
+
+    if (descriptor) {
+      normalizeValueAttribute(this.controller.data, descriptor)
+    }
+
+    return descriptor?.name
   }
 
   stringMapKeyAdded(key: string, attributeName: string) {
@@ -62,6 +68,8 @@ export class ValueObserver implements StringMapObserverDelegate {
     const descriptor = this.valueDescriptorNameMap[name]
 
     if (value === null) return
+
+    value = normalizeValueAttribute(this.controller.data, descriptor) ?? value
 
     if (oldValue === null) {
       oldValue = descriptor.writer(descriptor.defaultValue)
@@ -99,7 +107,7 @@ export class ValueObserver implements StringMapObserverDelegate {
         let oldValue = rawOldValue
 
         if (rawOldValue) {
-          oldValue = descriptor.reader(rawOldValue)
+          oldValue = (descriptor.legacyReader || descriptor.reader)(rawOldValue)
         }
 
         const result = changedMethod.call(this.receiver, value, oldValue)

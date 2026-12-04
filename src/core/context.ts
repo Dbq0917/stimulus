@@ -19,6 +19,7 @@ export class Context implements ErrorHandler, TargetObserverDelegate, OutletObse
   private valueObserver: ValueObserver
   private targetObserver: TargetObserver
   private outletObserver: OutletObserver
+  private connected = false
 
   constructor(module: Module, scope: Scope) {
     this.module = module
@@ -39,6 +40,9 @@ export class Context implements ErrorHandler, TargetObserverDelegate, OutletObse
   }
 
   connect() {
+    if (this.connected) return
+    this.connected = true
+
     this.bindingObserver.start()
     this.valueObserver.start()
     this.targetObserver.start()
@@ -58,6 +62,9 @@ export class Context implements ErrorHandler, TargetObserverDelegate, OutletObse
   }
 
   disconnect() {
+    if (!this.connected) return
+    this.connected = false
+
     try {
       const result = this.controller.disconnect()
       promiseForResult(result)?.catch((error) => this.handleError(error, "disconnecting controller"))

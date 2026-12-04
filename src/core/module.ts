@@ -50,6 +50,18 @@ export class Module {
     return this.connectedContextsByElement.get(element)
   }
 
+  suspend() {
+    for (const context of this.contexts) {
+      context.disconnect()
+    }
+  }
+
+  resume() {
+    for (const context of this.contexts) {
+      context.connect()
+    }
+  }
+
   private fetchContextForScope(scope: Scope): Context {
     let context = this.contextsByScope.get(scope)
     if (!context) {

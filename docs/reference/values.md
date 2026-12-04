@@ -62,6 +62,10 @@ A value's type is one of `Array`, `Boolean`, `Number`, `Object`, or `String`. Th
 | Object  | `JSON.stringify(object)` | `JSON.parse(value)`                     |
 | String  | Itself                   | Itself                                  |
 
+Array and Object values written by Stimulus include a `data-[identifier]-[name]-value-encoding="json"` marker.
+Legacy comma-separated arrays and `key:value;key:value` objects are still readable. When they are first read,
+Stimulus rewrites them to JSON, adds the encoding marker, and does not rewrite an already encoded value.
+
 ## Properties and Attributes
 
 Stimulus automatically generates getter, setter, and existential properties for each value defined in a controller. These properties are linked to data attributes on the controller's element:

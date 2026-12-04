@@ -210,6 +210,47 @@ export default class ValueTests extends ControllerTestCase(ValueController) {
     this.assert.deepEqual(this.controller.oldLoggedMissingStringValues, [undefined, "", "hello"])
   }
 
+  async "test legacy values self-heal to encoded JSON"() {
+    await this.renderFixture(`
+      <div data-controller="${this.identifier}"
+        data-${this.identifier}-filters-value="a:1;b:2"
+        data-${this.identifier}-ids-value="1,2,3">
+      </div>
+    `)
+
+    this.assert.deepEqual(this.controller.filtersValue, { a: "1", b: "2" })
+    this.assert.deepEqual(this.controller.idsValue, ["1", "2", "3"])
+    this.assert.equal(this.get("filters-value"), '{"a":"1","b":"2"}')
+    this.assert.equal(this.get("filters-value-encoding"), "json")
+    this.assert.equal(this.get("ids-value"), '["1","2","3"]')
+    this.assert.equal(this.get("ids-value-encoding"), "json")
+    this.assert.deepEqual(this.controller.filtersValues, [{ a: "1", b: "2" }])
+
+    this.controller.filtersValue = { changed: "by-user" }
+    await this.nextFrame
+    this.assert.equal(this.get("filters-value"), '{"changed":"by-user"}')
+    this.assert.equal(this.get("filters-value-encoding"), "json")
+    this.assert.deepEqual(this.controller.filtersValues, [{ a: "1", b: "2" }, { changed: "by-user" }])
+  }
+
+  async "test cache restore does not invoke changed callbacks again"() {
+    await this.renderFixture(`
+      <div data-controller="${this.identifier}" data-${this.identifier}-filters-value="a:1;b:2"></div>
+    `)
+
+    const controller = this.controller
+    const callbackCount = controller.filtersValues.length
+
+    this.application.pageCache.cache()
+    this.assert.equal(this.application.generation, 1)
+    this.assert.equal(controller.disconnectCount, 1)
+
+    this.application.pageCache.restore()
+    this.assert.equal(this.controller, controller)
+    this.assert.equal(controller.connectCount, 2)
+    this.assert.equal(controller.filtersValues.length, callbackCount)
+  }
+
   "test keys may be specified in kebab-case"() {
     this.assert.equal(this.controller.time24hrValue, true)
   }

@@ -1,5 +1,6 @@
 import { Constructor } from "./constructor"
 import { Controller } from "./controller"
+import type { DataMap } from "./data_map"
 import { readInheritableStaticObjectPairs } from "./inheritable_statics"
 import { camelize, capitalize, dasherize } from "./string_helpers"
 import { isSomething, hasProperty } from "./utils"
@@ -28,14 +29,14 @@ export function propertiesForValueDefinitionPair<T>(
   controller?: string
 ): PropertyDescriptorMap {
   const definition = parseValueDefinitionPair(valueDefinitionPair, controller)
-  const { key, name, reader: read, writer: write } = definition
+  const { key, encodingKey, encoding, name, reader: read, writer: write } = definition
 
   return {
     [name]: {
       get(this: Controller) {
         const value = this.data.get(key)
         if (value !== null) {
-          return read(value)
+          return read(normalizeValueAttribute(this.data, definition) ?? value)
         } else {
           return definition.defaultValue
         }
@@ -44,8 +45,15 @@ export function propertiesForValueDefinitionPair<T>(
       set(this: Controller, value: T | undefined) {
         if (value === undefined) {
           this.data.delete(key)
+          if (encoding) this.data.delete(encodingKey)
         } else {
-          this.data.set(key, write(value))
+          const encodedValue = write(value)
+
+          if (this.data.get(key) !== encodedValue) {
+            this.data.set(key, encodedValue)
+          }
+
+          if (encoding) this.data.set(encodingKey, encoding)
         }
       },
     },
@@ -61,10 +69,13 @@ export function propertiesForValueDefinitionPair<T>(
 export type ValueDescriptor = {
   type: ValueType
   key: string
+  encodingKey: string
+  encoding?: ValueEncoding
   name: string
   defaultValue: ValueTypeDefault
   hasCustomDefaultValue: boolean
   reader: Reader
+  legacyReader?: Reader
   writer: Writer
 }
 
@@ -83,6 +94,8 @@ export type ValueTypeObject = Partial<{ type: ValueTypeConstant; default: ValueT
 export type ValueTypeDefinition = ValueTypeConstant | ValueTypeDefault | ValueTypeObject
 
 export type ValueType = "array" | "boolean" | "number" | "object" | "string"
+
+export type ValueEncoding = "json"
 
 function parseValueDefinitionPair([token, typeDefinition]: ValueDefinitionPair, controller?: string): ValueDescriptor {
   return valueDescriptorForTokenAndTypeDefinition({
@@ -202,10 +215,14 @@ function valueDescriptorForTokenAndTypeDefinition(payload: ValueTypeDefinitionPa
   const { token, typeDefinition } = payload
 
   const key = `${dasherize(token)}-value`
+  const encodingKey = `${key}-encoding`
   const type = parseValueTypeDefinition(payload)
+  const encoding = valueEncodings[type]
   return {
     type,
     key,
+    encodingKey,
+    encoding,
     name: camelize(key),
     get defaultValue() {
       return defaultValueForDefinition(typeDefinition)
@@ -220,8 +237,14 @@ function valueDescriptorForTokenAndTypeDefinition(payload: ValueTypeDefinitionPa
       return !hasOnlyType && parseValueTypeDefault(typeDefinition) !== undefined
     },
     reader: readers[type],
+    legacyReader: legacyReaders[type],
     writer: writers[type] || writers.default,
   }
+}
+
+const valueEncodings: { [type: string]: ValueEncoding } = {
+  array: "json",
+  object: "json",
 }
 
 const defaultValuesByType = {
@@ -237,6 +260,47 @@ const defaultValuesByType = {
 }
 
 type Reader = (value: string) => any
+
+export function normalizeValueAttribute(data: DataMap, descriptor: ValueDescriptor): string | null {
+  const rawValue = data.get(descriptor.key)
+  if (rawValue === null) return null
+
+  const { encoding, encodingKey, legacyReader, writer } = descriptor
+  if (!encoding || data.get(encodingKey) === encoding) return rawValue
+
+  const rawValueIsJSON = isJSON(rawValue)
+  const rawValueHasExpectedType = isJSONValueOfType(rawValue, descriptor.type)
+
+  if (rawValueIsJSON && !rawValueHasExpectedType) {
+    return rawValue
+  }
+
+  const value = legacyReader ? legacyReader(rawValue) : descriptor.reader(rawValue)
+  const encodedValue = rawValueHasExpectedType ? rawValue : writer(value)
+
+  if (encodedValue !== rawValue) {
+    data.set(descriptor.key, encodedValue)
+  }
+
+  data.set(encodingKey, encoding)
+  return encodedValue
+}
+
+function isJSONValueOfType(value: string, type: ValueType): boolean {
+  try {
+    const parsed = JSON.parse(value)
+
+    if (type === "array") {
+      return Array.isArray(parsed)
+    } else if (type === "object") {
+      return parsed !== null && typeof parsed == "object" && !Array.isArray(parsed)
+    }
+  } catch {
+    return false
+  }
+
+  return false
+}
 
 const readers: { [type: string]: Reader } = {
   array(value: string): any[] {
@@ -270,6 +334,66 @@ const readers: { [type: string]: Reader } = {
   string(value: string): string {
     return value
   },
+}
+
+const legacyReaders: { [type: string]: Reader } = {
+  array: readLegacyArray,
+  object: readLegacyObject,
+}
+
+function readLegacyArray(value: string): any[] {
+  const trimmedValue = value.trim()
+  if (trimmedValue === "") return []
+
+  if (isJSON(value)) {
+    return readers.array(value)
+  }
+
+  return trimmedValue.split(",").map((item) => decodeLegacyComponent(item.trim()))
+}
+
+function readLegacyObject(value: string): object {
+  const trimmedValue = value.trim()
+  if (trimmedValue === "") return {}
+
+  if (isJSON(value)) {
+    return readers.object(value)
+  }
+
+  const object: { [key: string]: string } = {}
+
+  for (const pair of trimmedValue.split(";")) {
+    const trimmedPair = pair.trim()
+    if (trimmedPair === "") continue
+
+    const separatorIndex = trimmedPair.indexOf(":")
+    if (separatorIndex === -1) {
+      object[decodeLegacyComponent(trimmedPair)] = ""
+    } else {
+      const key = trimmedPair.slice(0, separatorIndex).trim()
+      const item = trimmedPair.slice(separatorIndex + 1).trim()
+      object[decodeLegacyComponent(key)] = decodeLegacyComponent(item)
+    }
+  }
+
+  return object
+}
+
+function isJSON(value: string): boolean {
+  try {
+    JSON.parse(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function decodeLegacyComponent(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
 }
 
 type Writer = (value: any) => string

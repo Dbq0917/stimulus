@@ -3,6 +3,7 @@ import { Definition } from "./definition"
 import { Dispatcher } from "./dispatcher"
 import { ErrorHandler } from "./error_handler"
 import { Logger } from "./logger"
+import { PageCache } from "./page_cache"
 import { Router } from "./router"
 import { Schema, defaultSchema } from "./schema"
 import { ActionDescriptorFilter, ActionDescriptorFilters, defaultActionDescriptorFilters } from "./action_descriptor"
@@ -12,9 +13,11 @@ export class Application implements ErrorHandler {
   readonly schema: Schema
   readonly dispatcher: Dispatcher
   readonly router: Router
+  readonly pageCache: PageCache
   readonly actionDescriptorFilters: ActionDescriptorFilters
   logger: Logger = console
   debug = false
+  generation = 0
 
   static start(element?: Element, schema?: Schema): Application {
     const application = new this(element, schema)
@@ -27,6 +30,7 @@ export class Application implements ErrorHandler {
     this.schema = schema
     this.dispatcher = new Dispatcher(this)
     this.router = new Router(this)
+    this.pageCache = new PageCache(this)
     this.actionDescriptorFilters = { ...defaultActionDescriptorFilters }
   }
 
@@ -35,6 +39,7 @@ export class Application implements ErrorHandler {
     this.logDebugActivity("application", "starting")
     this.dispatcher.start()
     this.router.start()
+    this.resume()
     this.logDebugActivity("application", "start")
   }
 
@@ -42,7 +47,17 @@ export class Application implements ErrorHandler {
     this.logDebugActivity("application", "stopping")
     this.dispatcher.stop()
     this.router.stop()
+    this.suspend()
     this.logDebugActivity("application", "stop")
+  }
+
+  suspend() {
+    this.generation++
+    this.router.suspend()
+  }
+
+  resume() {
+    this.router.resume()
   }
 
   register(identifier: string, controllerConstructor: ControllerConstructor) {

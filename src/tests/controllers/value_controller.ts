@@ -19,6 +19,7 @@ export class ValueController extends BaseValueController {
     missingString: String,
     ids: Array,
     options: Object,
+    filters: Object,
     "time-24hr": Boolean,
   }
 
@@ -26,7 +27,19 @@ export class ValueController extends BaseValueController {
   missingStringValue!: string
   idsValue!: any[]
   optionsValue!: { [key: string]: any }
+  filtersValue!: { [key: string]: any }
   time24hrValue!: boolean
+
+  connectCount = 0
+  disconnectCount = 0
+
+  connect() {
+    this.connectCount++
+  }
+
+  disconnect() {
+    this.disconnectCount++
+  }
 
   loggedNumericValues: number[] = []
   oldLoggedNumericValues: any[] = []
@@ -47,5 +60,12 @@ export class ValueController extends BaseValueController {
   optionsValueChanged(value: Object, oldValue: any) {
     this.optionsValues.push(value)
     this.oldOptionsValues.push(oldValue)
+  }
+
+  filtersValues: Object[] = []
+  oldFiltersValues: any[] = []
+  filtersValueChanged(value: Object, oldValue: any) {
+    this.filtersValues.push(value)
+    this.oldFiltersValues.push(oldValue)
   }
 }
